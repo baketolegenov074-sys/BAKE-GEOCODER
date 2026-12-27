@@ -112,6 +112,18 @@ CREATE TABLE IF NOT EXISTS roads (
 CREATE INDEX IF NOT EXISTS places_kind_idx ON places(kind);
 CREATE INDEX IF NOT EXISTS places_coord_idx ON places(lat, lon);
 CREATE INDEX IF NOT EXISTS roads_city_idx ON roads(city);
+CREATE TABLE IF NOT EXISTS districts (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL DEFAULT '',
+    name_ru TEXT NOT NULL DEFAULT '',
+    name_kk TEXT NOT NULL DEFAULT '',
+    geometry TEXT NOT NULL,
+    min_lat REAL NOT NULL,
+    max_lat REAL NOT NULL,
+    min_lon REAL NOT NULL,
+    max_lon REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS districts_bbox_idx ON districts(min_lat,max_lat,min_lon,max_lon);
 CREATE TABLE IF NOT EXISTS place_grid (
     cell_id INTEGER NOT NULL,
     place_id INTEGER NOT NULL REFERENCES places(id) ON DELETE CASCADE,
