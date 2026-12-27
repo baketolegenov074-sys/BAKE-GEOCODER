@@ -63,7 +63,7 @@ jobs:
           test -s addresses.db
           test -s addresses.db.gz
       - name: Verify four Shymkent acceptance cases
-        run: python tests/test_kazakhstan_acceptance.py addresses.db
+        run: PYTHONPATH=. python tests/test_kazakhstan_acceptance.py addresses.db
       - name: Create build report
         run: |
           python - <<'PY'
