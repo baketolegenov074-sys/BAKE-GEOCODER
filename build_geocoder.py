@@ -31,7 +31,7 @@ class ImportHandler(osmium.SimpleHandler):
         self.places=0; self.roads=0; self.boundaries=0; self.interpolated=0
         self.c.executescript("""
         CREATE TABLE IF NOT EXISTS _addr_nodes(osm_id INTEGER PRIMARY KEY, lat REAL, lon REAL, tags TEXT);
-        CREATE TABLE IF NOT EXISTS _boundary_ways(osm_id INTEGER PRIMARY KEY, coords TEXT);
+        CREATE TABLE IF NOT EXISTS _boundary_ways(osm_id INTEGER PRIMARY KEY, name TEXT, name_ru TEXT, name_kk TEXT, coords TEXT);
         CREATE TABLE IF NOT EXISTS _boundary_relations(osm_id INTEGER PRIMARY KEY, name TEXT, name_ru TEXT, name_kk TEXT, members TEXT);
         CREATE TABLE IF NOT EXISTS _interpolation_ways(osm_id INTEGER PRIMARY KEY, tags TEXT, nodes TEXT);
         CREATE TABLE IF NOT EXISTS districts(id INTEGER PRIMARY KEY, name TEXT, name_ru TEXT, name_kk TEXT, geometry TEXT, min_lat REAL, max_lat REAL, min_lon REAL, max_lon REAL);
@@ -75,7 +75,7 @@ class ImportHandler(osmium.SimpleHandler):
             self.c.execute("INSERT OR REPLACE INTO _interpolation_ways VALUES(?,?,?)",
                 (w.id,json.dumps(t,ensure_ascii=False),json.dumps([nd.ref for nd in w.nodes])))
         if t.get("boundary") in {"administrative","place"} or t.get("place") in DISTRICT_PLACE:
-            self.c.execute("INSERT OR REPLACE INTO _boundary_ways VALUES(?,?)",(w.id,json.dumps(coords)))
+            self.c.execute("INSERT OR REPLACE INTO _boundary_ways VALUES(?,?,?,?,?)",(w.id,t.get("name",""),t.get("name:ru",""),t.get("name:kk",t.get("name:kz","")),json.dumps(coords)))
         if t.get("addr:housenumber"):
             try:
                 g=Polygon(coords) if coords[0]==coords[-1] and len(coords)>=4 else LineString(coords)
@@ -98,13 +98,13 @@ class ImportHandler(osmium.SimpleHandler):
 def build_districts(c):
     # Closed standalone boundaries and relation outer rings share one STRtree.
     geoms=[]; rows=[]
-    for oid,raw in c.execute("SELECT osm_id,coords FROM _boundary_ways"):
+    for oid,name,ru,kk,raw in c.execute("SELECT osm_id,name,name_ru,name_kk,coords FROM _boundary_ways"):
         try:
             coords=json.loads(raw)
             if len(coords)>=4 and coords[0]==coords[-1]:
                 poly=Polygon(coords)
                 if poly.is_valid and not poly.is_empty:
-                    geoms.append(poly); rows.append((str(oid),"","","",poly))
+                    geoms.append(poly); rows.append((name,ru,kk,str(oid),poly))
         except Exception: pass
     for oid,name,ru,kk,members in c.execute("SELECT * FROM _boundary_relations").fetchall():
         lines=[]
