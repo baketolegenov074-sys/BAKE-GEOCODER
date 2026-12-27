@@ -56,6 +56,8 @@ class ImportHandler(osmium.SimpleHandler):
         if t.get("addr:housenumber"):
             self.insert_place("node",n.id,"house",t,lat,lon)
             self.c.execute("INSERT OR REPLACE INTO _addr_nodes VALUES(?,?,?,?)",(n.id,lat,lon,json.dumps(t,ensure_ascii=False)))
+        elif any(t.get(k) for k in POI_KEYS):
+            self.insert_place("node",n.id,"poi",t,lat,lon)
         elif t.get("place") in {"city","town","village","hamlet","suburb","neighbourhood"}:
             self.insert_place("node",n.id,"place",t,lat,lon)
     def way(self,w):
