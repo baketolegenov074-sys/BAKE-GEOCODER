@@ -123,7 +123,7 @@ class SqliteGeocoderStore implements GeocoderStore {
         .toList(growable: false);
     if (tokens.isEmpty) return const [];
     final match = tokens
-        .map((token) => '"\${token.replaceAll('"', '""')}"*')
+        .map((token) => '"' + token.replaceAll('"', '""') + '"*')
         .join(' AND ');
     final sql = StringBuffer(
       'SELECT p.*, 0.0 AS distance_m FROM places_fts '
@@ -168,7 +168,7 @@ class SqliteGeocoderStore implements GeocoderStore {
     final addrLon = radiusMeters /
         (111320.0 * _cos(latitude * math.pi / 180).abs().clamp(0.01, 1.0));
     final addressRows = await _query(
-      'SELECT * FROM places WHERE kind IN (\\'house\\',\\'poi\\') '
+      "SELECT * FROM places WHERE kind IN ('house','poi') "
       'AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?',
       [latitude - addrLat, latitude + addrLat, longitude - addrLon, longitude + addrLon],
     );
@@ -225,7 +225,7 @@ class SqliteGeocoderStore implements GeocoderStore {
       } catch (_) { continue; }
     }
     final places = await _query(
-      'SELECT * FROM places WHERE kind=\\'place\\' '
+      "SELECT * FROM places WHERE kind='place' "
       'ORDER BY ((lat-?)*(lat-?)+(lon-?)*(lon-?)) LIMIT 1',
       [latitude, latitude, longitude, longitude],
     );
