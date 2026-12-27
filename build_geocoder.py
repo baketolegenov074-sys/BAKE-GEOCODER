@@ -84,7 +84,7 @@ class ImportHandler(osmium.SimpleHandler):
                 p=g.centroid if g.is_valid else LineString(coords).centroid
                 self.insert_place("way",w.id,"house",t,p.y,p.x)
             except Exception: pass
-        elif t.get("building") and (t.get("name") or any(k in t for k in POI_KEYS)):
+        elif (t.get("building") and t.get("name")) or any(t.get(k) for k in POI_KEYS):
             try:
                 g=Polygon(coords) if coords[0]==coords[-1] else LineString(coords); p=g.centroid
                 self.insert_place("way",w.id,"poi",t,p.y,p.x)
