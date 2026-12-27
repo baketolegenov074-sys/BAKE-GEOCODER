@@ -71,33 +71,32 @@ def main() -> int:
 
     passed = 0
     failed = 0
-    for index, (expected_name, raw_geometry) in enumerate(rows, 1):
-        try:
-            lat, lon = point_five_metres_off_line(raw_geometry, rng)
-        except (ValueError, TypeError, IndexError, KeyError, json.JSONDecodeError) as exc:
-            failed += 1
-            print(f"FAIL | sample {index} | {expected_name!r} | invalid geometry: {exc}")
-            continue
+    with BakeGeocoder(args.database) as geo:
+        for index, (expected_name, raw_geometry) in enumerate(rows, 1):
+            try:
+                lat, lon = point_five_metres_off_line(raw_geometry, rng)
+            except (ValueError, TypeError, IndexError, KeyError, json.JSONDecodeError) as exc:
+                failed += 1
+                print(f"FAIL | sample {index} | {expected_name!r} | invalid geometry: {exc}")
+                continue
 
-        # A zero address radius forces this acceptance check to test the road geometry,
-        # not a nearby house/POI. The road search still allows a small tolerance.
-        with BakeGeocoder(args.database) as geo:
+            # A zero address radius forces this acceptance check to test the road geometry,
+            # not a nearby house/POI. The road search still allows a small tolerance.
             result = geo.reverse(lat, lon, radius_m=0.1, street_radius_m=25.0)
-
-        expected = normalize_text(expected_name)
-        actual = "" if result is None else normalize_text(result.name)
-        ok = result is not None and result.kind == "street" and actual == expected
-        if ok:
-            passed += 1
-            print(f"PASS | {index}/{target} | {expected_name} | offset=5m | distance={result.distance_m:.2f}m")
-        else:
-            failed += 1
-            detail = None if result is None else {
-                "kind": result.kind,
-                "name": result.name,
-                "distance_m": round(result.distance_m, 2),
-            }
-            print(f"FAIL | {index}/{target} | expected={expected_name!r} | actual={detail!r}")
+            expected = normalize_text(expected_name)
+            actual = "" if result is None else normalize_text(result.name)
+            ok = result is not None and result.kind == "street" and actual == expected
+            if ok:
+                passed += 1
+                print(f"PASS | {index}/{target} | {expected_name} | offset=5m | distance={result.distance_m:.2f}m")
+            else:
+                failed += 1
+                detail = None if result is None else {
+                    "kind": result.kind,
+                    "name": result.name,
+                    "distance_m": round(result.distance_m, 2),
+                }
+                print(f"FAIL | {index}/{target} | expected={expected_name!r} | actual={detail!r}")
 
     print(f"RESULT | passed={passed} | failed={failed} | selected={target}")
     return 0 if failed == 0 and passed == target else 1
