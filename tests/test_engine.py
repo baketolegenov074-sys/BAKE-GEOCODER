@@ -66,6 +66,34 @@ class GeocoderEngineTests(unittest.TestCase):
             self.assertEqual(result.kind, "street")
             self.assertEqual(result.name, "Test Road")
 
+    def test_reverse_ignores_closer_unnamed_road(self):
+        import json
+
+        with BakeGeocoder(self.db_path) as geo:
+            roads = [
+                (20, "", self.lat + 0.00001),
+                (21, "Named Test Road", self.lat + 0.00005),
+            ]
+            for osm_id, name, road_lat in roads:
+                geometry = [
+                    [self.lon - 0.001, road_lat],
+                    [self.lon + 0.001, road_lat],
+                ]
+                geo.db.execute(
+                    """INSERT INTO roads
+                    (osm_id,name,city,geometry,min_lat,max_lat,min_lon,max_lon)
+                    VALUES (?,?,'',?,?,?,?,?)""",
+                    (osm_id, name, json.dumps(geometry), road_lat, road_lat,
+                     self.lon - 0.001, self.lon + 0.001),
+                )
+            geo.db.commit()
+
+            result = geo.reverse(self.lat, self.lon, radius_m=0, street_radius_m=150)
+
+            self.assertIsNotNone(result)
+            self.assertEqual(result.kind, "street")
+            self.assertEqual(result.name, "Named Test Road")
+
     def test_reverse_prefers_nearest_address_or_poi(self):
         with BakeGeocoder(self.db_path) as geo:
             result = geo.reverse(self.lat, self.lon)
