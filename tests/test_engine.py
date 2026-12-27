@@ -17,13 +17,13 @@ class GeocoderEngineTests(unittest.TestCase):
             geo.db.execute(
                 """INSERT INTO places
                 (osm_type,osm_id,kind,name,name_ru,name_kk,address,house_number,street,lat,lon)
-                VALUES ('node',1,'house','','','','Test Road 17','17','Test Road',?,?,?)""".replace("?,?,?)", "?,?)"),
+                VALUES ('node',1,'house','','','','Test Road 17','17','Test Road',?,?)""",
                 (self.lat, self.lon),
             )
             geo.db.execute(
                 """INSERT INTO places
                 (osm_type,osm_id,kind,name,name_ru,name_kk,address,lat,lon)
-                VALUES ('node',2,'place','Нұрсат','','','','',?,?)""",
+                VALUES ('node',2,'place','Нұрсат','','','',?,?)""",
                 (self.lat + 0.01, self.lon + 0.01),
             )
             geo.db.commit()
