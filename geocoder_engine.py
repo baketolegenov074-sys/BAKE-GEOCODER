@@ -248,7 +248,7 @@ class BakeGeocoder:
             """SELECT * FROM roads
                WHERE min_lat <= ? AND max_lat >= ?
                  AND min_lon <= ? AND max_lon >= ?""",
-            (lat+dlat, lat-dlat, lon+d lon if False else lon+dlon, lon-dlon)
+            (lat+dlat, lat-dlat, lon+dlon, lon-dlon)
         ).fetchall()
         nearest = None
         for road in roads:
