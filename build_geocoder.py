@@ -75,8 +75,7 @@ class ImportHandler(osmium.SimpleHandler):
             self.c.execute("INSERT OR REPLACE INTO _interpolation_ways VALUES(?,?,?)",
                 (w.id,json.dumps(t,ensure_ascii=False),json.dumps([nd.ref for nd in w.nodes])))
         if t.get("boundary") in {"administrative","place"} or t.get("place") in DISTRICT_PLACE:
-            if coords[0]==coords[-1] and len(coords)>=4:
-                self.c.execute("INSERT OR REPLACE INTO _boundary_ways VALUES(?,?)",(w.id,json.dumps(coords)))
+            self.c.execute("INSERT OR REPLACE INTO _boundary_ways VALUES(?,?)",(w.id,json.dumps(coords)))
         if t.get("addr:housenumber"):
             try:
                 g=Polygon(coords) if coords[0]==coords[-1] and len(coords)>=4 else LineString(coords)
@@ -97,13 +96,15 @@ class ImportHandler(osmium.SimpleHandler):
                     (rel.id,t.get("name",""),t.get("name:ru",""),t.get("name:kk",t.get("name:kz","")),json.dumps(members)))
 
 def build_districts(c):
-    # Closed boundary ways and multipolygon relation outer rings are indexed together.
+    # Closed standalone boundaries and relation outer rings share one STRtree.
     geoms=[]; rows=[]
     for oid,raw in c.execute("SELECT osm_id,coords FROM _boundary_ways"):
         try:
-            poly=Polygon(json.loads(raw))
-            if poly.is_valid and not poly.is_empty:
-                geoms.append(poly); rows.append((str(oid),"","","",poly))
+            coords=json.loads(raw)
+            if len(coords)>=4 and coords[0]==coords[-1]:
+                poly=Polygon(coords)
+                if poly.is_valid and not poly.is_empty:
+                    geoms.append(poly); rows.append((str(oid),"","","",poly))
         except Exception: pass
     for oid,name,ru,kk,members in c.execute("SELECT * FROM _boundary_relations").fetchall():
         lines=[]
@@ -114,30 +115,32 @@ def build_districts(c):
                 if len(pts)>1: lines.append(LineString(pts))
         if lines:
             try:
-                polys=list(polygonize(unary_union(lines)))
-                for poly in polys:
+                for poly in polygonize(unary_union(lines)):
                     if poly.is_valid and not poly.is_empty:
                         geoms.append(poly); rows.append((name,ru,kk,str(oid),poly))
             except Exception: pass
     if not geoms: return 0
     tree=STRtree(geoms)
-    for i,(name,ru,kk,oid,g) in enumerate(rows):
+    for name,ru,kk,oid,g in rows:
         minx,miny,maxx,maxy=g.bounds
         c.execute("INSERT INTO districts(name,name_ru,name_kk,geometry,min_lat,max_lat,min_lon,max_lon) VALUES(?,?,?,?,?,?,?,?)",
             (name,ru,kk,json.dumps(g.__geo_interface__,ensure_ascii=False),miny,maxy,minx,maxx))
+    c.execute("CREATE INDEX IF NOT EXISTS districts_bbox_idx ON districts(min_lat,max_lat,min_lon,max_lon)")
     c.commit()
-    # Stream place rows; STRtree returns only polygons intersecting each point.
-    for pid,lat,lon,district in c.execute("SELECT id,lat,lon,district FROM places WHERE district=''").fetchall():
-        p=Point(lon,lat); hits=tree.query(p)
-        found=None
-        for ix in hits:
-            geom=geoms[int(ix)]
-            if geom.covers(p):
-                row=rows[int(ix)]
-                candidate=row[1] or row[0]
-                if candidate and (found is None or geom.area<found[0]): found=(geom.area,candidate)
-        if found: c.execute("UPDATE places SET district=? WHERE id=?",(found[1],pid))
-    c.commit()
+    last_id=0
+    while True:
+        batch=c.execute("SELECT id,lat,lon FROM places WHERE id>? AND district='' ORDER BY id LIMIT 5000",(last_id,)).fetchall()
+        if not batch: break
+        for pid,lat,lon in batch:
+            p=Point(lon,lat); found=None
+            for ix in tree.query(p):
+                geom=geoms[int(ix)]
+                if geom.covers(p):
+                    row=rows[int(ix)]; candidate=row[1] or row[0]
+                    if candidate and (found is None or geom.area<found[0]): found=(geom.area,candidate)
+            if found: c.execute("UPDATE places SET district=? WHERE id=?",(found[1],pid))
+            last_id=pid
+        c.commit()
     return len(geoms)
 
 def interpolate_addresses(c):
