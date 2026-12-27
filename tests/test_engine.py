@@ -41,6 +41,27 @@ class GeocoderEngineTests(unittest.TestCase):
             self.assertTrue(results)
             self.assertEqual(results[0].name, "Школа 88")
 
+    def test_search_original_kazakh_spelling(self):
+        with BakeGeocoder(self.db_path) as geo:
+            results = geo.search("Нұрсат")
+            self.assertTrue(results)
+            self.assertEqual(results[0].kind, "house")
+
+    def test_reverse_finds_nearest_street(self):
+        with BakeGeocoder(self.db_path) as geo:
+            geo.db.execute(
+                """INSERT INTO roads
+                (osm_id,name,city,geometry,min_lat,max_lat,min_lon,max_lon)
+                VALUES (10,'Жаныспаева','Шымкент',
+                '[[69.618,42.3452],[69.621,42.3452]]',
+                42.3452,42.3452,69.618,69.621)"""
+            )
+            geo.db.commit()
+            result = geo.reverse(42.3454, 69.6195, radius_m=1, street_radius_m=150)
+            self.assertIsNotNone(result)
+            self.assertEqual(result.kind, "street")
+            self.assertEqual(result.name, "Жаныспаева")
+
     def test_reverse_prefers_nearest_address_or_poi(self):
         with BakeGeocoder(self.db_path) as geo:
             result = geo.reverse(42.3452, 69.6195)
