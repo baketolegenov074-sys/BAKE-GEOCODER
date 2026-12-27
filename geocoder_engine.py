@@ -4,6 +4,7 @@ All coordinates use WGS84 (latitude, longitude). Distances are returned in metre
 """
 from __future__ import annotations
 
+import json
 import math
 import re
 import sqlite3
@@ -11,6 +12,9 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Optional
+
+from shapely.geometry import LineString, Point
+from shapely.strtree import STRtree
 
 
 EARTH_RADIUS_M = 6_371_008.8
@@ -250,19 +254,31 @@ class BakeGeocoder:
                  AND min_lon <= ? AND max_lon >= ?""",
             (lat+dlat, lat-dlat, lon+dlon, lon-dlon)
         ).fetchall()
-        nearest = None
+        road_geometries = []
+        road_rows = []
+        mean_lat = math.radians(lat)
+        scale_x = math.cos(mean_lat) * math.pi / 180.0 * EARTH_RADIUS_M
+        scale_y = math.pi / 180.0 * EARTH_RADIUS_M
+        query_point = Point(lon * scale_x, lat * scale_y)
         for road in roads:
             try:
-                coords = __import__("json").loads(road["geometry"])
-                distance = min(
-                    point_to_segment_distance_m(lat, lon, a[1], a[0], b[1], b[0])
-                    for a, b in zip(coords, coords[1:])
-                )
+                coords = json.loads(road["geometry"])
+                if len(coords) < 2:
+                    continue
+                geometry = LineString([(x * scale_x, y * scale_y) for x, y in coords])
+                road_geometries.append(geometry)
+                road_rows.append(road)
             except (ValueError, TypeError, IndexError):
                 continue
-            if distance <= street_radius_m and (nearest is None or distance < nearest[0]):
-                nearest = (distance, road)
-        if nearest is not None:
-            distance, road = nearest
-            return ReverseResult("street", road["name"], road["name"], lat, lon, distance)
+        if road_geometries:
+            tree = STRtree(road_geometries)
+            nearby_indices = tree.query(query_point.buffer(street_radius_m))
+            nearest = None
+            for index in nearby_indices:
+                distance = query_point.distance(road_geometries[int(index)])
+                if distance <= street_radius_m and (nearest is None or distance < nearest[0]):
+                    nearest = (distance, road_rows[int(index)])
+            if nearest is not None:
+                distance, road = nearest
+                return ReverseResult("street", road["name"], road["name"], lat, lon, distance)
         return None
