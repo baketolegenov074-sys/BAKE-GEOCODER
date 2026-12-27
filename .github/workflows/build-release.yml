@@ -62,8 +62,8 @@ jobs:
           /usr/bin/time -v python build_geocoder.py kazakhstan.osm.pbf --output addresses.db
           test -s addresses.db
           test -s addresses.db.gz
-      - name: Verify four Shymkent acceptance cases
-        run: PYTHONPATH=. python tests/test_kazakhstan_acceptance.py addresses.db
+      - name: Verify randomized reverse geocoding on real road geometries
+        run: PYTHONPATH=. python tests/test_geocoder.py addresses.db --samples 25
       - name: Create build report
         run: |
           python - <<'PY'
@@ -97,4 +97,4 @@ jobs:
           gh release create "$TAG" addresses.db addresses.db.gz dart/bake_geocoder.dart build-report.json \
             --repo "${GITHUB_REPOSITORY}" \
             --title "BAKE-GEOCODER Kazakhstan ${TAG}" \
-            --notes "Built from Geofabrik Kazakhstan OSM PBF. Release is published only after all unit tests and four Shymkent acceptance checks pass. See build-report.json for object counts and SHA-256."
+            --notes "Built from Geofabrik Kazakhstan OSM PBF. Release is published only after all unit tests and 25 randomized road reverse-geocoding checks pass. See build-report.json for object counts and SHA-256."
