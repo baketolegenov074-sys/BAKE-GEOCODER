@@ -62,39 +62,86 @@ jobs:
           /usr/bin/time -v python build_geocoder.py kazakhstan.osm.pbf --output addresses.db
           test -s addresses.db
           test -s addresses.db.gz
+      - name: Verify database and compressed file integrity
+        run: |
+          gzip -t addresses.db.gz
+          python - <<'PY'
+          import sqlite3
+          db = sqlite3.connect("addresses.db")
+          try:
+              integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
+              if integrity != "ok":
+                  raise SystemExit(f"SQLite integrity check failed: {integrity}")
+              fk = db.execute("PRAGMA foreign_key_check").fetchall()
+              if fk:
+                  raise SystemExit(f"SQLite foreign-key check failed: {len(fk)} violations")
+              places = db.execute("SELECT COUNT(*) FROM places").fetchone()[0]
+              roads = db.execute("SELECT COUNT(*) FROM roads").fetchone()[0]
+              named_roads = db.execute("SELECT COUNT(*) FROM roads WHERE TRIM(name)<>'' AND geometry<>''").fetchone()[0]
+              if places == 0 or roads == 0 or named_roads == 0:
+                  raise SystemExit(f"Database unexpectedly empty: places={places}, roads={roads}, named_roads={named_roads}")
+              print(f"INTEGRITY | sqlite={integrity} | foreign_key_violations={len(fk)} | places={places} | roads={roads} | named_roads={named_roads}")
+          finally:
+              db.close()
+          PY
       - name: Verify randomized reverse geocoding on real road geometries
-        run: PYTHONPATH=. python tests/test_geocoder.py addresses.db --samples 25
+        run: |
+          set -o pipefail
+          PYTHONPATH=. python tests/test_geocoder.py addresses.db --samples 25 | tee reverse-geocoding-report.txt
       - name: Create build report
         run: |
           python - <<'PY'
-          import json, sqlite3, os, hashlib
+          import json, sqlite3, os, hashlib, re
           db=sqlite3.connect("addresses.db")
           tables=("places","roads","districts","place_grid")
           counts={t:db.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tables}
+          kinds={kind:count for kind,count in db.execute("SELECT kind,COUNT(*) FROM places GROUP BY kind")}
+          osm_types={kind:count for kind,count in db.execute("SELECT osm_type,COUNT(*) FROM places GROUP BY osm_type")}
+          integrity=db.execute("PRAGMA integrity_check").fetchone()[0]
           db.close()
+          reverse_text=open("reverse-geocoding-report.txt",encoding="utf-8").read()
+          match=re.search(r"RESULT \\| passed=(\\d+) \\| failed=(\\d+) \\| selected=(\\d+)",reverse_text)
+          if not match:
+              raise SystemExit("Randomized reverse-geocoding summary is missing")
+          passed,failed,selected=map(int,match.groups())
+          if failed or passed != selected or selected < 25:
+              raise SystemExit(f"Reverse-geocoding acceptance failed: passed={passed}, failed={failed}, selected={selected}")
           def sha(p):
               h=hashlib.sha256()
               with open(p,"rb") as f:
                   for b in iter(lambda:f.read(1024*1024),b""): h.update(b)
               return h.hexdigest()
-          report={"counts":counts,"addresses_db_bytes":os.path.getsize("addresses.db"),
-                  "addresses_db_gz_bytes":os.path.getsize("addresses.db.gz"),
-                  "addresses_db_sha256":sha("addresses.db"),"addresses_db_gz_sha256":sha("addresses.db.gz")}
-          open("build-report.json","w").write(json.dumps(report,ensure_ascii=False,indent=2))
+          report={
+              "source_revision":os.environ.get("GITHUB_SHA",""),
+              "source_pbf_bytes":os.path.getsize("kazakhstan.osm.pbf"),
+              "counts":counts,
+              "place_kinds":kinds,
+              "place_osm_types":osm_types,
+              "interpolated_houses":osm_types.get("interpolation",0),
+              "sqlite_integrity_check":integrity,
+              "reverse_geocoding":{"passed":passed,"failed":failed,"selected":selected,"offset_metres":5},
+              "addresses_db_bytes":os.path.getsize("addresses.db"),
+              "addresses_db_gz_bytes":os.path.getsize("addresses.db.gz"),
+              "addresses_db_sha256":sha("addresses.db"),
+              "addresses_db_gz_sha256":sha("addresses.db.gz")
+          }
+          open("build-report.json","w",encoding="utf-8").write(json.dumps(report,ensure_ascii=False,indent=2))
           print(json.dumps(report,ensure_ascii=False,indent=2))
           PY
       - name: Upload build report
         uses: actions/upload-artifact@v4
         with:
           name: bake-geocoder-build-report
-          path: build-report.json
+          path: |
+            build-report.json
+            reverse-geocoding-report.txt
           retention-days: 30
       - name: Publish verified release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="kazakhstan-$(date -u +%Y%m%d)-${GITHUB_SHA::7}"
-          gh release create "$TAG" addresses.db addresses.db.gz dart/bake_geocoder.dart build-report.json \
+          gh release create "$TAG" addresses.db addresses.db.gz dart/bake_geocoder.dart build-report.json reverse-geocoding-report.txt \
             --repo "${GITHUB_REPOSITORY}" \
             --title "BAKE-GEOCODER Kazakhstan ${TAG}" \
-            --notes "Built from Geofabrik Kazakhstan OSM PBF. Release is published only after all unit tests and 25 randomized road reverse-geocoding checks pass. See build-report.json for object counts and SHA-256."
+            --notes "Built from Geofabrik Kazakhstan OSM PBF. Published only after unit tests, SQLite/gzip integrity checks, and 25 randomized reverse-geocoding checks on real road geometries passed. build-report.json contains object counts, interpolation count, sizes, and SHA-256 hashes."
