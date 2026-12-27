@@ -99,7 +99,11 @@ CREATE TABLE IF NOT EXISTS roads (
     osm_id INTEGER NOT NULL,
     name TEXT NOT NULL DEFAULT '',
     city TEXT NOT NULL DEFAULT '',
-    geometry TEXT NOT NULL
+    geometry TEXT NOT NULL,
+    min_lat REAL NOT NULL DEFAULT -90,
+    max_lat REAL NOT NULL DEFAULT 90,
+    min_lon REAL NOT NULL DEFAULT -180,
+    max_lon REAL NOT NULL DEFAULT 180
 );
 CREATE INDEX IF NOT EXISTS places_kind_idx ON places(kind);
 CREATE INDEX IF NOT EXISTS places_coord_idx ON places(lat, lon);
@@ -180,8 +184,17 @@ class BakeGeocoder:
         terms = normalize_text(query).split()
         if not terms:
             return []
-        # Prefix each token; FTS selection is broad enough for spatial reranking.
-        match = " AND ".join('"' + t.replace('"', '""') + '"*' for t in terms)
+        # Match both original Kazakh spelling and normalized spelling.
+        raw_tokens = re.findall(r"[\\w]+", unicodedata.normalize("NFKC", query).casefold())
+        token_groups = []
+        for raw in raw_tokens:
+            variants = {raw, *normalize_text(raw).split()}
+            token_groups.append("(" + " OR ".join(
+                '"' + token.replace('"', '""') + '"*' for token in sorted(variants) if token
+            ) + ")")
+        match = " AND ".join(token_groups) if token_groups else " AND ".join(
+            '"' + t.replace('"', '""') + '"*' for t in terms
+        )
         rows = self.db.execute(
             """SELECT p.* FROM places_fts f JOIN places p ON p.id=f.rowid
                WHERE places_fts MATCH ?""", (match,)
@@ -228,5 +241,28 @@ class BakeGeocoder:
             distance, row = min(candidates, key=lambda item: item[0])
             return ReverseResult(row["kind"], row["name"] or row["name_ru"] or row["name_kk"],
                                  row["address"], row["lat"], row["lon"], distance)
-        # Street reverse is implemented against stored road geometries by the importer.
+        # Road bounding boxes narrow the candidates before segment-distance checks.
+        dlat = street_radius_m / 110_574.0
+        dlon = street_radius_m / max(1.0, 111_320.0 * math.cos(math.radians(lat)))
+        roads = self.db.execute(
+            """SELECT * FROM roads
+               WHERE min_lat <= ? AND max_lat >= ?
+                 AND min_lon <= ? AND max_lon >= ?""",
+            (lat+dlat, lat-dlat, lon+d lon if False else lon+dlon, lon-dlon)
+        ).fetchall()
+        nearest = None
+        for road in roads:
+            try:
+                coords = __import__("json").loads(road["geometry"])
+                distance = min(
+                    point_to_segment_distance_m(lat, lon, a[1], a[0], b[1], b[0])
+                    for a, b in zip(coords, coords[1:])
+                )
+            except (ValueError, TypeError, IndexError):
+                continue
+            if distance <= street_radius_m and (nearest is None or distance < nearest[0]):
+                nearest = (distance, road)
+        if nearest is not None:
+            distance, road = nearest
+            return ReverseResult("street", road["name"], road["name"], lat, lon, distance)
         return None
