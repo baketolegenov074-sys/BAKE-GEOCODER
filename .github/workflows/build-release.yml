@@ -100,7 +100,7 @@ jobs:
           integrity=db.execute("PRAGMA integrity_check").fetchone()[0]
           db.close()
           reverse_text=open("reverse-geocoding-report.txt",encoding="utf-8").read()
-          match=re.search(r"RESULT \\| passed=(\\d+) \\| failed=(\\d+) \\| selected=(\\d+)",reverse_text)
+          match=re.search(r"RESULT \| passed=(\d+) \| failed=(\d+) \| selected=(\d+)",reverse_text)
           if not match:
               raise SystemExit("Randomized reverse-geocoding summary is missing")
           passed,failed,selected=map(int,match.groups())
