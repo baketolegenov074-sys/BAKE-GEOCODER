@@ -58,10 +58,10 @@ def main() -> int:
         available = conn.execute(
             "SELECT COUNT(DISTINCT name) FROM roads WHERE TRIM(name)<>'' AND geometry<>''"
         ).fetchone()[0]
-        if available < 5:
-            print(f"FAIL | only {available} named roads with geometry; need at least 5")
+        if available < args.samples:
+            print(f"FAIL | only {available} distinct named roads with geometry; need {args.samples}")
             return 1
-        target = min(args.samples, available)
+        target = args.samples
         rows = conn.execute(
             """SELECT name, geometry FROM roads
                WHERE TRIM(name)<>'' AND geometry<>''
