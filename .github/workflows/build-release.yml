@@ -81,7 +81,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="kazakhstan-$(date -u +%Y%m%d)-${GITHUB_SHA::7}"
-          gh release create "$TAG" addresses.db.gz dart/bake_geocoder.dart build-report.json \
+          gh release create "$TAG" addresses.db addresses.db.gz dart/bake_geocoder.dart build-report.json \
             --repo "${GITHUB_REPOSITORY}" \
             --title "BAKE-GEOCODER Kazakhstan ${TAG}" \
             --notes "Built from Geofabrik Kazakhstan OSM PBF. Release is published only after all unit tests and four Shymkent acceptance checks pass. See build-report.json for object counts and SHA-256."
