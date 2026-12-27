@@ -185,11 +185,15 @@ class BakeGeocoder:
         self, query: str, near: Optional[tuple[float, float]] = None,
         limit: int = 20, radius_m: Optional[float] = None
     ) -> list[SearchResult]:
-        terms = normalize_text(query).split()
+        generic = {"мкр", "ул", "пр", "дом"}
+        terms = [t for t in normalize_text(query).split() if t not in generic]
         if not terms:
             return []
         # Match both original Kazakh spelling and normalized spelling.
-        raw_tokens = re.findall(r"[\\w]+", unicodedata.normalize("NFKC", query).casefold())
+        raw_tokens = [
+            token for token in re.findall(r"[\w]+", unicodedata.normalize("NFKC", query).casefold())
+            if normalize_text(token).split() and normalize_text(token).split()[0] not in generic
+        ]
         token_groups = []
         for raw in raw_tokens:
             variants = {raw, *normalize_text(raw).split()}
