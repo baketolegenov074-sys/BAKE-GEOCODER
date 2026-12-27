@@ -272,7 +272,8 @@ class BakeGeocoder:
         dlon = street_radius_m / max(1.0, 111_320.0 * math.cos(math.radians(lat)))
         roads = self.db.execute(
             """SELECT * FROM roads
-               WHERE min_lat <= ? AND max_lat >= ?
+               WHERE TRIM(name) <> ''
+                 AND min_lat <= ? AND max_lat >= ?
                  AND min_lon <= ? AND max_lon >= ?""",
             (lat+dlat, lat-dlat, lon+dlon, lon-dlon)
         ).fetchall()
