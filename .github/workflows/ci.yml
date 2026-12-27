@@ -18,3 +18,7 @@ jobs:
       - run: python -m pip install -r requirements.txt
       - run: python -m compileall -q geocoder_engine.py build_geocoder.py tests
       - run: python -m unittest discover -s tests -v
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+      - run: dart analyze dart/bake_geocoder.dart
