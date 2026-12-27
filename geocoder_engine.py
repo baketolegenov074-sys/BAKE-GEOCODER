@@ -27,7 +27,7 @@ def normalize_text(value: str) -> str:
     value = re.sub(r"\b(микрорайон|микрорайоны|мкр-н|мкр)\b", "мкр", value)
     value = re.sub(r"\b(улица|ул\.)\b", "ул", value)
     value = re.sub(r"\b(проспект|пр-т|пр.)\b", "пр", value)
-    value = re.sub(r"[^\w/.-]+", " ", value, flags=re.UNICODE)
+    value = re.sub(r"[^\w/-]+", " ", value, flags=re.UNICODE)
     return " ".join(value.split())
 
 
