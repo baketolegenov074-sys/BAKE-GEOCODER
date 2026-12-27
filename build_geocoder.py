@@ -102,9 +102,13 @@ class ImportHandler(osmium.SimpleHandler):
             simplified = metric_geometry(coords, ROAD_TOLERANCE_M)
             if simplified and len(simplified) >= 2:
                 self.conn.execute(
-                    "INSERT INTO roads(osm_id,name,city,geometry) VALUES(?,?,?,?)",
+                    """INSERT INTO roads
+                    (osm_id,name,city,geometry,min_lat,max_lat,min_lon,max_lon)
+                    VALUES(?,?,?,?,?,?,?,?)""",
                     (w.id, tags.get("name", ""), tags.get("addr:city", ""),
-                     json.dumps(simplified, separators=(",", ":")))
+                     json.dumps(simplified, separators=(",", ":")),
+                     min(p[1] for p in simplified), max(p[1] for p in simplified),
+                     min(p[0] for p in simplified), max(p[0] for p in simplified))
                 )
                 self.road_count += 1
 
