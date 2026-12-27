@@ -105,23 +105,23 @@ class ImportHandler(osmium.SimpleHandler):
                     (rel.id,t.get("name",""),t.get("name:ru",""),t.get("name:kk",t.get("name:kz","")),json.dumps(members)))
 
 def build_districts(c):
-    # Closed standalone boundaries and relation outer rings share one STRtree.
-    geoms=[]; rows=[]
-    for oid,name,ru,kk,raw in c.execute("SELECT osm_id,name,name_ru,name_kk,coords FROM _boundary_ways"):
+    # Keep boundary member lines in a compact map; relation assembly avoids N+1 SQL reads.
+    geoms=[]; rows=[]; way_coords={}
+    boundary_rows=c.execute("SELECT osm_id,name,name_ru,name_kk,coords FROM _boundary_ways").fetchall()
+    for oid,name,ru,kk,raw in boundary_rows:
         try:
-            coords=json.loads(raw)
-            if len(coords)>=4 and coords[0]==coords[-1]:
+            coords=json.loads(raw); way_coords[int(oid)]=coords
+            if len(coords)>=4 and coords[0]==coords[-1] and (name or ru or kk):
                 poly=Polygon(coords)
                 if poly.is_valid and not poly.is_empty:
                     geoms.append(poly); rows.append((name,ru,kk,str(oid),poly))
         except Exception: pass
-    for oid,name,ru,kk,members in c.execute("SELECT * FROM _boundary_relations").fetchall():
+    relations=c.execute("SELECT * FROM _boundary_relations").fetchall()
+    for oid,name,ru,kk,members in relations:
         lines=[]
         for wid in json.loads(members):
-            row=c.execute("SELECT coords FROM _boundary_ways WHERE osm_id=?",(wid,)).fetchone()
-            if row:
-                pts=json.loads(row[0])
-                if len(pts)>1: lines.append(LineString(pts))
+            pts=way_coords.get(int(wid))
+            if pts and len(pts)>1: lines.append(LineString(pts))
         if lines:
             try:
                 for poly in polygonize(unary_union(lines)):
@@ -134,7 +134,6 @@ def build_districts(c):
         minx,miny,maxx,maxy=g.bounds
         c.execute("INSERT INTO districts(name,name_ru,name_kk,geometry,min_lat,max_lat,min_lon,max_lon) VALUES(?,?,?,?,?,?,?,?)",
             (name,ru,kk,json.dumps(g.__geo_interface__,ensure_ascii=False),miny,maxy,minx,maxx))
-    c.execute("CREATE INDEX IF NOT EXISTS districts_bbox_idx ON districts(min_lat,max_lat,min_lon,max_lon)")
     c.commit()
     last_id=0
     while True:
