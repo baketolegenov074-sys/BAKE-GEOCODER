@@ -1,0 +1,85 @@
+name: Build Kazakhstan offline geocoder release
+
+on:
+  push:
+    branches: [bake-geocoder-dev]
+    paths:
+      - "build_geocoder.py"
+      - "geocoder_engine.py"
+      - "dart/**"
+      - "tests/**"
+      - ".github/workflows/build-release.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bake-geocoder-kazakhstan-build
+  cancel-in-progress: false
+
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Compile and run unit tests
+        run: |
+          python -m compileall -q geocoder_engine.py build_geocoder.py tests
+          python -m unittest discover -s tests -v
+      - name: Download current Kazakhstan OSM extract
+        run: |
+          curl --fail --location --retry 4 --retry-delay 5 \
+            https://download.geofabrik.de/asia/kazakhstan-latest.osm.pbf \
+            --output kazakhstan.osm.pbf
+          ls -lh kazakhstan.osm.pbf
+      - name: Build full offline database
+        run: |
+          /usr/bin/time -v python build_geocoder.py kazakhstan.osm.pbf --output addresses.db
+          test -s addresses.db
+          test -s addresses.db.gz
+      - name: Verify four Shymkent acceptance cases
+        run: python tests/test_kazakhstan_acceptance.py addresses.db
+      - name: Create build report
+        run: |
+          python - <<'PY'
+          import json, sqlite3, os, hashlib
+          db=sqlite3.connect("addresses.db")
+          tables=("places","roads","districts","place_grid")
+          counts={t:db.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tables}
+          db.close()
+          def sha(p):
+              h=hashlib.sha256()
+              with open(p,"rb") as f:
+                  for b in iter(lambda:f.read(1024*1024),b""): h.update(b)
+              return h.hexdigest()
+          report={"counts":counts,"addresses_db_bytes":os.path.getsize("addresses.db"),
+                  "addresses_db_gz_bytes":os.path.getsize("addresses.db.gz"),
+                  "addresses_db_sha256":sha("addresses.db"),"addresses_db_gz_sha256":sha("addresses.db.gz")}
+          open("build-report.json","w").write(json.dumps(report,ensure_ascii=False,indent=2))
+          print(json.dumps(report,ensure_ascii=False,indent=2))
+          PY
+      - name: Upload build report
+        uses: actions/upload-artifact@v4
+        with:
+          name: bake-geocoder-build-report
+          path: build-report.json
+          retention-days: 30
+      - name: Publish verified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="kazakhstan-$(date -u +%Y%m%d)-${GITHUB_SHA::7}"
+          gh release create "$TAG" addresses.db.gz dart/bake_geocoder.dart build-report.json \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "BAKE-GEOCODER Kazakhstan ${TAG}" \
+            --notes "Built from Geofabrik Kazakhstan OSM PBF. Release is published only after all unit tests and four Shymkent acceptance checks pass. See build-report.json for object counts and SHA-256."
