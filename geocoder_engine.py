@@ -281,4 +281,42 @@ class BakeGeocoder:
             if nearest is not None:
                 distance, road = nearest
                 return ReverseResult("street", road["name"], road["name"], lat, lon, distance)
+        # Final fallback: spatially indexed district polygons, then nearest named place.
+        district_rows = self.db.execute(
+            """SELECT * FROM districts
+               WHERE min_lat <= ? AND max_lat >= ?
+                 AND min_lon <= ? AND max_lon >= ?""",
+            (lat + 0.02, lat - 0.02, lon + 0.03, lon - 0.03)
+        ).fetchall()
+        if district_rows:
+            from shapely.geometry import shape
+            point = Point(lon, lat)
+            geoms, valid_rows = [], []
+            for district in district_rows:
+                try:
+                    geom = shape(json.loads(district["geometry"]))
+                    geoms.append(geom)
+                    valid_rows.append(district)
+                except (ValueError, TypeError):
+                    continue
+            if geoms:
+                tree = STRtree(geoms)
+                for index in tree.query(point):
+                    geom = geoms[int(index)]
+                    if geom.covers(point):
+                        row = valid_rows[int(index)]
+                        return ReverseResult(
+                            "district", row["name"] or row["name_ru"] or row["name_kk"],
+                            row["name"] or row["name_ru"] or row["name_kk"],
+                            lat, lon, 0.0
+                        )
+        place = self.db.execute(
+            """SELECT * FROM places WHERE kind='place'
+               ORDER BY ((lat-?)*(lat-?)+(lon-?)*(lon-?)) LIMIT 1""",
+            (lat, lat, lon, lon)
+        ).fetchone()
+        if place:
+            return ReverseResult("place", place["name"] or place["name_ru"] or place["name_kk"],
+                                 place["address"], place["lat"], place["lon"],
+                                 haversine_m(lat, lon, place["lat"], place["lon"]))
         return None
