@@ -71,8 +71,8 @@ class GeocoderEngineTests(unittest.TestCase):
 
         with BakeGeocoder(self.db_path) as geo:
             roads = [
-                (20, "", self.lat + 0.00001),
-                (21, "Named Test Road", self.lat + 0.00005),
+                (20, "", self.lat + 0.00031),
+                (21, "Named Test Road", self.lat + 0.00035),
             ]
             for osm_id, name, road_lat in roads:
                 geometry = [
@@ -88,7 +88,7 @@ class GeocoderEngineTests(unittest.TestCase):
                 )
             geo.db.commit()
 
-            result = geo.reverse(self.lat, self.lon, radius_m=0, street_radius_m=150)
+            result = geo.reverse(self.lat + 0.0003, self.lon, radius_m=1, street_radius_m=150)
 
             self.assertIsNotNone(result)
             self.assertEqual(result.kind, "street")
