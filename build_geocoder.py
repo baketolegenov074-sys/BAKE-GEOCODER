@@ -56,6 +56,8 @@ class ImportHandler(osmium.SimpleHandler):
         if t.get("addr:housenumber"):
             self.insert_place("node",n.id,"house",t,lat,lon)
             self.c.execute("INSERT OR REPLACE INTO _addr_nodes VALUES(?,?,?,?)",(n.id,lat,lon,json.dumps(t,ensure_ascii=False)))
+        elif t.get("place") in {"city","town","village","hamlet","suburb","neighbourhood"}:
+            self.insert_place("node",n.id,"place",t,lat,lon)
     def way(self,w):
         t=tags_dict(w.tags); coords=[]
         for nd in w.nodes:
@@ -103,7 +105,7 @@ def build_districts(c):
             if poly.is_valid and not poly.is_empty:
                 geoms.append(poly); rows.append((str(oid),"","","",poly))
         except Exception: pass
-    for oid,name,ru,kk,members in c.execute("SELECT * FROM _boundary_relations"):
+    for oid,name,ru,kk,members in c.execute("SELECT * FROM _boundary_relations").fetchall():
         lines=[]
         for wid in json.loads(members):
             row=c.execute("SELECT coords FROM _boundary_ways WHERE osm_id=?",(wid,)).fetchone()
