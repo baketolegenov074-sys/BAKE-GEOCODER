@@ -16,7 +16,7 @@ permissions:
 
 concurrency:
   group: bake-geocoder-kazakhstan-build
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build-and-verify:
