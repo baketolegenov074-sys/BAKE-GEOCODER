@@ -199,10 +199,16 @@ class BakeGeocoder:
         match = " AND ".join(token_groups) if token_groups else " AND ".join(
             '"' + t.replace('"', '""') + '"*' for t in terms
         )
-        rows = self.db.execute(
-            """SELECT p.* FROM places_fts f JOIN places p ON p.id=f.rowid
-               WHERE places_fts MATCH ?""", (match,)
-        ).fetchall()
+        sql = """SELECT p.* FROM places_fts f JOIN places p ON p.id=f.rowid
+                 WHERE places_fts MATCH ?"""
+        params = [match]
+        if near is not None and radius_m is not None:
+            dlat = radius_m / 110574.0
+            dlon = radius_m / max(1.0, 111320.0 * math.cos(math.radians(near[0])))
+            sql += " AND p.lat BETWEEN ? AND ? AND p.lon BETWEEN ? AND ?"
+            params.extend([near[0]-dlat, near[0]+dlat, near[1]-dlon, near[1]+dlon])
+        sql += " LIMIT 5000"
+        rows = self.db.execute(sql, params).fetchall()
         ranked = []
         for row in rows:
             distance = None
