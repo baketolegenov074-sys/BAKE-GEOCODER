@@ -61,7 +61,14 @@ class ImportHandler(osmium.SimpleHandler):
         elif t.get("place") in {"city","town","village","hamlet","suburb","neighbourhood"}:
             self.insert_place("node",n.id,"place",t,lat,lon)
     def way(self,w):
-        t=tags_dict(w.tags); coords=[]
+        t=tags_dict(w.tags)
+        is_poi=any(t.get(k) for k in POI_KEYS)
+        needs_geometry=bool(t.get("highway") or t.get("addr:interpolation") or
+            t.get("boundary") in {"administrative","place"} or
+            t.get("place") in DISTRICT_PLACE or t.get("addr:housenumber") or
+            (t.get("building") and t.get("name")) or is_poi)
+        if not needs_geometry: return
+        coords=[]
         for nd in w.nodes:
             if nd.location.valid(): coords.append((nd.lon,nd.lat))
         if len(coords)<2: return
