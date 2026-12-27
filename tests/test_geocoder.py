@@ -54,32 +54,48 @@ def main() -> int:
         parser.error("--samples must be at least 5")
 
     rng = random.SystemRandom()
+    target = args.samples
+    samples: list[tuple[str, float, float]] = []
+    seen_names: set[str] = set()
+    skipped_invalid_geometry = 0
+
+    # Randomize all named road geometries, then accept only roads that can produce
+    # a stable 5 m offset point. Do not spend an acceptance slot on a tiny segment.
     with sqlite3.connect(args.database) as conn:
-        available = conn.execute(
-            "SELECT COUNT(DISTINCT name) FROM roads WHERE TRIM(name)<>'' AND geometry<>''"
-        ).fetchone()[0]
-        if available < args.samples:
-            print(f"FAIL | only {available} distinct named roads with geometry; need {args.samples}")
-            return 1
-        target = args.samples
-        rows = conn.execute(
+        cursor = conn.execute(
             """SELECT name, geometry FROM roads
                WHERE TRIM(name)<>'' AND geometry<>''
-               GROUP BY name ORDER BY RANDOM() LIMIT ?""",
-            (target,),
-        ).fetchall()
+               ORDER BY RANDOM()"""
+        )
+        for expected_name, raw_geometry in cursor:
+            if expected_name in seen_names:
+                continue
+            try:
+                lat, lon = point_five_metres_off_line(raw_geometry, rng)
+            except (ValueError, TypeError, IndexError, KeyError, json.JSONDecodeError):
+                skipped_invalid_geometry += 1
+                continue
+            seen_names.add(expected_name)
+            samples.append((expected_name, lat, lon))
+            if len(samples) == target:
+                break
+
+    print(
+        f"CANDIDATES | usable={len(samples)} | "
+        f"skipped_invalid_geometry={skipped_invalid_geometry}"
+    )
+    if len(samples) < target:
+        print(
+            f"FAIL | only {len(samples)} distinct named roads with usable geometry; "
+            f"need {target}"
+        )
+        print(f"RESULT | passed=0 | failed={target - len(samples)} | selected={len(samples)}")
+        return 1
 
     passed = 0
     failed = 0
     with BakeGeocoder(args.database) as geo:
-        for index, (expected_name, raw_geometry) in enumerate(rows, 1):
-            try:
-                lat, lon = point_five_metres_off_line(raw_geometry, rng)
-            except (ValueError, TypeError, IndexError, KeyError, json.JSONDecodeError) as exc:
-                failed += 1
-                print(f"FAIL | sample {index} | {expected_name!r} | invalid geometry: {exc}")
-                continue
-
+        for index, (expected_name, lat, lon) in enumerate(samples, 1):
             # A zero address radius forces this acceptance check to test the road geometry,
             # not a nearby house/POI. The road search still allows a small tolerance.
             result = geo.reverse(lat, lon, radius_m=0.1, street_radius_m=25.0)
